@@ -1,17 +1,40 @@
 
 # ============================================================
-# HEART DISEASE PREDICTION - ADVANCED ML DASHBOARD
-# UCI Cleveland Dataset | 12 ML Models | Interactive Analytics
+# HEART DISEASE PREDICTION AI - ADVANCED ML DASHBOARD
+# UCI Cleveland Dataset | 12 Machine Learning Models
+# Interactive Analytics | Model Comparison | ROC | Confusion Matrix
 # Developed by Khaled Waled Talat
 # ============================================================
 
-import streamlit as st
+import os
+import warnings
 import numpy as np
 import pandas as pd
-import pickle
-import os
+import streamlit as st
 import plotly.graph_objects as go
 import plotly.express as px
+
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import Pipeline
+from sklearn.impute import SimpleImputer
+from sklearn.preprocessing import StandardScaler
+
+from sklearn.linear_model import LogisticRegression
+from sklearn.ensemble import (
+    RandomForestClassifier,
+    GradientBoostingClassifier,
+    ExtraTreesClassifier,
+    AdaBoostClassifier,
+    HistGradientBoostingClassifier
+)
+from sklearn.tree import DecisionTreeClassifier
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.svm import SVC
+from sklearn.naive_bayes import GaussianNB
+from sklearn.discriminant_analysis import (
+    LinearDiscriminantAnalysis,
+    QuadraticDiscriminantAnalysis
+)
 
 from sklearn.metrics import (
     accuracy_score,
@@ -23,6 +46,9 @@ from sklearn.metrics import (
     roc_curve
 )
 
+warnings.filterwarnings("ignore")
+
+
 # ============================================================
 # 1. PAGE CONFIGURATION
 # ============================================================
@@ -33,6 +59,7 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded"
 )
+
 
 # ============================================================
 # 2. ADVANCED CSS DESIGN
@@ -85,6 +112,7 @@ section[data-testid="stSidebar"] {
 </style>
 """, unsafe_allow_html=True)
 
+
 # ============================================================
 # 3. HEADER
 # ============================================================
@@ -102,46 +130,348 @@ st.markdown(
 
 st.divider()
 
+
 # ============================================================
-# 4. LOAD TRAINED MODELS
+# 4. DATASET AND MODEL TRAINING
 # ============================================================
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
-MODEL_PATH = os.path.join(BASE_DIR, "all_models.pkl")
-BEST_MODEL_PATH = os.path.join(BASE_DIR, "final_model.pkl")
-RESULTS_PATH = os.path.join(BASE_DIR, "reports", "model_comparison.csv")
+REPORT_DIR = os.path.join(BASE_DIR, "reports")
 
-models = {}
+RESULTS_PATH = os.path.join(
+    REPORT_DIR,
+    "model_comparison.csv"
+)
 
-if os.path.exists(MODEL_PATH):
-    try:
-        with open(MODEL_PATH, "rb") as file:
-            models = pickle.load(file)
-    except Exception as e:
-        st.error(f"Model loading error: {e}")
-        st.stop()
+FEATURES = [
+    "age",
+    "sex",
+    "cp",
+    "trestbps",
+    "chol",
+    "fbs",
+    "restecg",
+    "thalach",
+    "exang",
+    "oldpeak",
+    "slope",
+    "ca",
+    "thal"
+]
 
-elif os.path.exists(BEST_MODEL_PATH):
-    try:
-        with open(BEST_MODEL_PATH, "rb") as file:
-            models["Best Model"] = pickle.load(file)
-    except Exception as e:
-        st.error(f"Model loading error: {e}")
-        st.stop()
+DATA_URL = (
+    "https://archive.ics.uci.edu/ml/"
+    "machine-learning-databases/heart-disease/"
+    "processed.cleveland.data"
+)
 
-else:
-    st.error(
-        "No trained models found. Run train_model.py first "
-        "and upload the generated model files."
+
+@st.cache_resource
+def train_all_models():
+
+    st.write("Loading UCI Cleveland Heart Disease Dataset...")
+
+    columns = FEATURES + ["target"]
+
+    data = pd.read_csv(
+        DATA_URL,
+        names=columns,
+        na_values="?",
+        skipinitialspace=True
     )
+
+    data = data.dropna(subset=["target"])
+
+    for column in columns:
+
+        data[column] = pd.to_numeric(
+            data[column],
+            errors="coerce"
+        )
+
+    data["target"] = (
+        data["target"].astype(int) > 0
+    ).astype(int)
+
+    X = data[FEATURES].copy()
+
+    y = data["target"].copy()
+
+    X_train, X_test, y_train, y_test = train_test_split(
+        X,
+        y,
+        test_size=0.20,
+        random_state=42,
+        stratify=y
+    )
+
+    classifiers = {
+
+        "Logistic Regression":
+            LogisticRegression(
+                max_iter=2000,
+                random_state=42
+            ),
+
+        "Random Forest":
+            RandomForestClassifier(
+                n_estimators=200,
+                random_state=42
+            ),
+
+        "Decision Tree":
+            DecisionTreeClassifier(
+                random_state=42
+            ),
+
+        "KNN":
+            KNeighborsClassifier(
+                n_neighbors=5
+            ),
+
+        "SVM":
+            SVC(
+                probability=True,
+                random_state=42
+            ),
+
+        "Gradient Boosting":
+            GradientBoostingClassifier(
+                random_state=42
+            ),
+
+        "Gaussian Naive Bayes":
+            GaussianNB(),
+
+        "Extra Trees":
+            ExtraTreesClassifier(
+                n_estimators=200,
+                random_state=42
+            ),
+
+        "AdaBoost":
+            AdaBoostClassifier(
+                random_state=42
+            ),
+
+        "Hist Gradient Boosting":
+            HistGradientBoostingClassifier(
+                random_state=42
+            ),
+
+        "Linear Discriminant Analysis":
+            LinearDiscriminantAnalysis(),
+
+        "Quadratic Discriminant Analysis":
+            QuadraticDiscriminantAnalysis()
+    }
+
+    trained_models = {}
+
+    results = []
+
+    predictions = {}
+
+    probabilities = {}
+
+    progress = st.progress(0)
+
+    status = st.empty()
+
+    for index, (name, classifier) in enumerate(
+        classifiers.items()
+    ):
+
+        status.write(
+            f"Training Model {index + 1}/12: {name}"
+        )
+
+        pipeline = Pipeline([
+
+            (
+                "imputer",
+                SimpleImputer(
+                    strategy="median"
+                )
+            ),
+
+            (
+                "scaler",
+                StandardScaler()
+            ),
+
+            (
+                "classifier",
+                classifier
+            )
+
+        ])
+
+        # Model Training
+
+        pipeline.fit(
+            X_train,
+            y_train
+        )
+
+        # Predictions
+
+        pred = pipeline.predict(
+            X_test
+        )
+
+        prob = pipeline.predict_proba(
+            X_test
+        )[:, 1]
+
+        trained_models[name] = pipeline
+
+        predictions[name] = pred
+
+        probabilities[name] = prob
+
+        # Evaluation Metrics
+
+        results.append({
+
+            "Model": name,
+
+            "Accuracy": accuracy_score(
+                y_test,
+                pred
+            ),
+
+            "Precision": precision_score(
+                y_test,
+                pred,
+                zero_division=0
+            ),
+
+            "Recall": recall_score(
+                y_test,
+                pred,
+                zero_division=0
+            ),
+
+            "F1 Score": f1_score(
+                y_test,
+                pred,
+                zero_division=0
+            ),
+
+            "ROC-AUC": roc_auc_score(
+                y_test,
+                prob
+            )
+
+        })
+
+        progress.progress(
+            (index + 1) / len(classifiers)
+        )
+
+    results_df = pd.DataFrame(
+        results
+    )
+
+    results_df.sort_values(
+        by="ROC-AUC",
+        ascending=False,
+        inplace=True
+    )
+
+    os.makedirs(
+        REPORT_DIR,
+        exist_ok=True
+    )
+
+    results_df.to_csv(
+        RESULTS_PATH,
+        index=False
+    )
+
+    status.success(
+        "All 12 ML Models Trained Successfully!"
+    )
+
+    return (
+        trained_models,
+        results_df,
+        predictions,
+        probabilities,
+        y_test
+    )
+
+
+# ============================================================
+# 5. TRAINING STATUS
+# ============================================================
+
+st.header("🧠 Machine Learning Training Center")
+
+st.write(
+    "The system trains 12 classification models "
+    "using the UCI Cleveland Heart Disease dataset."
+)
+
+try:
+
+    models, results, predictions, probabilities, y_test = (
+        train_all_models()
+    )
+
+except Exception as e:
+
+    st.error(
+        f"Dataset or Model Training Error: {e}"
+    )
+
+    st.info(
+        "Check your internet connection and ensure "
+        "the UCI dataset URL is accessible."
+    )
+
     st.stop()
 
+
+st.success(
+    f"Successfully Trained {len(models)} Machine Learning Models"
+)
+
+# Training Summary
+
+col1, col2, col3 = st.columns(3)
+
+with col1:
+
+    st.metric(
+        "Models Trained",
+        len(models)
+    )
+
+with col2:
+
+    st.metric(
+        "Dataset Samples",
+        303
+    )
+
+with col3:
+
+    st.metric(
+        "Input Features",
+        13
+    )
+
+
 # ============================================================
-# 5. SIDEBAR
+# 6. SIDEBAR
 # ============================================================
 
-st.sidebar.title("⚙️ AI Model Settings")
+st.sidebar.title(
+    "⚙️ AI Model Settings"
+)
 
 model_name = st.sidebar.selectbox(
     "Select Machine Learning Model",
@@ -149,18 +479,43 @@ model_name = st.sidebar.selectbox(
 )
 
 st.sidebar.info(
-    "This dashboard compares trained classifiers "
-    "for an educational heart disease dataset."
+    "This dashboard compares 12 trained classifiers "
+    "for an educational medical dataset."
 )
 
+st.sidebar.markdown(
+    """
+    **Available Models**
+
+    - Logistic Regression
+    - Random Forest
+    - Decision Tree
+    - KNN
+    - SVM
+    - Gradient Boosting
+    - Gaussian Naive Bayes
+    - Extra Trees
+    - AdaBoost
+    - Hist Gradient Boosting
+    - Linear Discriminant Analysis
+    - Quadratic Discriminant Analysis
+    """
+)
+
+
 # ============================================================
-# 6. PATIENT DATA INPUT
+# 7. PATIENT DATA INPUT
 # ============================================================
 
-st.header("🧑 Patient Information")
+st.divider()
+
+st.header(
+    "🧑 Patient Information"
+)
 
 st.write(
-    "Enter the patient's clinical features to generate a model prediction."
+    "Enter the patient's clinical features "
+    "to generate a model prediction."
 )
 
 col1, col2, col3 = st.columns(3)
@@ -264,8 +619,9 @@ with col3:
         ]
     )
 
+
 # ============================================================
-# 7. FEATURE ENCODING
+# 8. FEATURE ENCODING
 # ============================================================
 
 sex_map = {
@@ -309,34 +665,55 @@ thal_map = {
 }
 
 input_data = pd.DataFrame([{
+
     "age": age,
+
     "sex": sex_map[sex],
+
     "cp": cp_map[cp],
+
     "trestbps": trestbps,
+
     "chol": chol,
+
     "fbs": fbs_map[fbs],
+
     "restecg": restecg_map[restecg],
+
     "thalach": thalach,
+
     "exang": exang_map[exang],
+
     "oldpeak": oldpeak,
+
     "slope": slope_map[slope],
+
     "ca": ca,
+
     "thal": thal_map[thal]
+
 }])
 
+
 # ============================================================
-# 8. PREDICTION
+# 9. PREDICTION
 # ============================================================
 
 st.divider()
 
-st.header("🔍 AI Prediction")
+st.header(
+    "🔍 AI Prediction"
+)
 
-if st.button("Generate Heart Disease Prediction"):
+if st.button(
+    "Generate Heart Disease Prediction"
+):
 
     model = models[model_name]
 
-    prediction = model.predict(input_data)[0]
+    prediction = model.predict(
+        input_data
+    )[0]
 
     probability = model.predict_proba(
         input_data
@@ -347,6 +724,7 @@ if st.button("Generate Heart Disease Prediction"):
     st.session_state["probability"] = probability
 
     st.session_state["model_used"] = model_name
+
 
 if "prediction" in st.session_state:
 
@@ -431,110 +809,215 @@ if "prediction" in st.session_state:
         "This is not a medical diagnosis."
     )
 
+
 # ============================================================
-# 9. MODEL COMPARISON DASHBOARD
+# 10. MODEL COMPARISON DASHBOARD
 # ============================================================
 
 st.divider()
 
-st.header("📊 Machine Learning Model Comparison")
+st.header(
+    "📊 Machine Learning Model Comparison"
+)
 
-if os.path.exists(RESULTS_PATH):
+st.dataframe(
+    results,
+    use_container_width=True,
+    hide_index=True
+)
 
-    results = pd.read_csv(RESULTS_PATH)
-
-    st.dataframe(
-        results,
-        use_container_width=True,
-        hide_index=True
-    )
-
-    metric = st.selectbox(
-        "Select Evaluation Metric",
-        [
-            "Accuracy",
-            "Precision",
-            "Recall",
-            "F1 Score",
-            "ROC-AUC"
-        ]
-    )
-
-    fig = px.bar(
-        results,
-        x="Model",
-        y=metric,
-        color=metric,
-        title=f"{metric} Comparison Across ML Models",
-        text_auto=".3f",
-        color_continuous_scale="Reds"
-    )
-
-    fig.update_layout(
-        xaxis_tickangle=-35,
-        yaxis_range=[0, 1]
-    )
-
-    st.plotly_chart(
-        fig,
-        use_container_width=True
-    )
-
-    # Radar Chart
-
-    radar_metrics = [
+metric = st.selectbox(
+    "Select Evaluation Metric",
+    [
         "Accuracy",
         "Precision",
         "Recall",
         "F1 Score",
         "ROC-AUC"
     ]
+)
 
-    fig_radar = go.Figure()
+fig = px.bar(
+    results,
+    x="Model",
+    y=metric,
+    color=metric,
+    title=f"{metric} Comparison Across 12 ML Models",
+    text_auto=".3f",
+    color_continuous_scale="Reds"
+)
 
-    for _, row in results.iterrows():
+fig.update_layout(
+    xaxis_tickangle=-35,
+    yaxis_range=[0, 1]
+)
 
-        fig_radar.add_trace(
-            go.Scatterpolar(
-                r=[
-                    row[m]
-                    for m in radar_metrics
-                ],
-                theta=radar_metrics,
-                fill="toself",
-                name=row["Model"]
-            )
-        )
+st.plotly_chart(
+    fig,
+    use_container_width=True
+)
 
-    fig_radar.update_layout(
-        title="Machine Learning Performance Radar Chart",
-        polar=dict(
-            radialaxis=dict(
-                visible=True,
-                range=[0, 1]
-            )
-        )
-    )
-
-    st.plotly_chart(
-        fig_radar,
-        use_container_width=True
-    )
-
-else:
-
-    st.info(
-        "Model comparison results not found. "
-        "Run train_model.py to generate reports/model_comparison.csv."
-    )
 
 # ============================================================
-# 10. DATASET FEATURE ANALYSIS
+# 11. RADAR CHART
 # ============================================================
 
 st.divider()
 
-st.header("🧬 Clinical Feature Analysis")
+st.header(
+    "🎯 Model Performance Radar Chart"
+)
+
+radar_metrics = [
+    "Accuracy",
+    "Precision",
+    "Recall",
+    "F1 Score",
+    "ROC-AUC"
+]
+
+fig_radar = go.Figure()
+
+for _, row in results.iterrows():
+
+    fig_radar.add_trace(
+        go.Scatterpolar(
+            r=[
+                row[m]
+                for m in radar_metrics
+            ],
+            theta=radar_metrics,
+            fill="toself",
+            name=row["Model"]
+        )
+    )
+
+fig_radar.update_layout(
+    title="Performance Comparison Across All Models",
+    polar=dict(
+        radialaxis=dict(
+            visible=True,
+            range=[0, 1]
+        )
+    )
+)
+
+st.plotly_chart(
+    fig_radar,
+    use_container_width=True
+)
+
+
+# ============================================================
+# 12. ROC CURVE
+# ============================================================
+
+st.divider()
+
+st.header(
+    "📈 ROC Curve Analysis"
+)
+
+selected_probabilities = probabilities[model_name]
+
+fpr, tpr, thresholds = roc_curve(
+    y_test,
+    selected_probabilities
+)
+
+auc_value = roc_auc_score(
+    y_test,
+    selected_probabilities
+)
+
+fig_roc = go.Figure()
+
+fig_roc.add_trace(
+    go.Scatter(
+        x=fpr,
+        y=tpr,
+        mode="lines",
+        name=f"{model_name} AUC = {auc_value:.3f}",
+        line=dict(
+            color="#d90429",
+            width=3
+        )
+    )
+)
+
+fig_roc.add_trace(
+    go.Scatter(
+        x=[0, 1],
+        y=[0, 1],
+        mode="lines",
+        name="Random Classifier",
+        line=dict(
+            dash="dash",
+            color="gray"
+        )
+    )
+)
+
+fig_roc.update_layout(
+    title=f"ROC Curve - {model_name}",
+    xaxis_title="False Positive Rate",
+    yaxis_title="True Positive Rate",
+    xaxis=dict(range=[0, 1]),
+    yaxis=dict(range=[0, 1])
+)
+
+st.plotly_chart(
+    fig_roc,
+    use_container_width=True
+)
+
+
+# ============================================================
+# 13. CONFUSION MATRIX
+# ============================================================
+
+st.divider()
+
+st.header(
+    "🧩 Confusion Matrix Analysis"
+)
+
+selected_predictions = predictions[model_name]
+
+cm = confusion_matrix(
+    y_test,
+    selected_predictions
+)
+
+fig_cm = px.imshow(
+    cm,
+    text_auto=True,
+    color_continuous_scale="Reds",
+    x=["No Disease", "Disease"],
+    y=["No Disease", "Disease"],
+    labels={
+        "x": "Predicted Label",
+        "y": "Actual Label",
+        "color": "Count"
+    },
+    title=f"Confusion Matrix - {model_name}"
+)
+
+st.plotly_chart(
+    fig_cm,
+    use_container_width=True
+)
+
+
+# ============================================================
+# 14. FEATURE ANALYSIS
+# ============================================================
+
+st.divider()
+
+st.header(
+    "🧬 Clinical Feature Analysis"
+)
 
 feature_values = input_data.iloc[0]
 
@@ -559,32 +1042,42 @@ st.plotly_chart(
     use_container_width=True
 )
 
+
 # ============================================================
-# 11. MODEL INFORMATION
+# 15. MODEL INFORMATION
 # ============================================================
 
 st.divider()
 
-st.header("🤖 AI Model Information")
+st.header(
+    "🤖 AI Model Information"
+)
 
 st.write(
-    "This application uses supervised Machine Learning "
+    "This application uses 12 supervised Machine Learning "
     "classification models trained on the UCI Cleveland "
     "Heart Disease dataset."
 )
 
 st.write(
-    "The system compares multiple classifiers using "
-    "Accuracy, Precision, Recall, F1 Score, and ROC-AUC."
+    "The models are evaluated using Accuracy, Precision, "
+    "Recall, F1 Score, and ROC-AUC."
 )
 
 st.write(
-    "Data preprocessing and feature scaling are handled "
+    "Missing values are handled using median imputation "
+    "and feature scaling is performed using StandardScaler "
     "inside the trained model pipeline."
 )
 
+st.write(
+    "The dataset is split into training and testing sets "
+    "using stratified sampling to preserve class distribution."
+)
+
+
 # ============================================================
-# 12. FOOTER
+# 16. FOOTER
 # ============================================================
 
 st.divider()
@@ -592,8 +1085,9 @@ st.divider()
 st.markdown(
     """
     <div style="text-align:center; color:#6b7280;">
-    Heart Disease Prediction AI Dashboard<br>
+    ❤️ Heart Disease Prediction AI Dashboard<br>
     UCI Machine Learning Project<br>
+    12 ML Classification Models<br>
     Developed by Khaled Waled Talat
     </div>
     """,

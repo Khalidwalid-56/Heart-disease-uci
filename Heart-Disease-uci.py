@@ -144,7 +144,22 @@ RESULTS_PATH = os.path.join(
     "model_comparison.csv"
 )
 
+# Six selected input features
+
 FEATURES = [
+    "age",
+    "sex",
+    "cp",
+    "trestbps",
+    "fbs",
+    "thalach"
+]
+
+# Original Cleveland dataset columns
+# All columns are required to read the dataset correctly.
+# Only the selected six features are used for model training.
+
+DATA_COLUMNS = [
     "age",
     "sex",
     "cp",
@@ -157,7 +172,8 @@ FEATURES = [
     "oldpeak",
     "slope",
     "ca",
-    "thal"
+    "thal",
+    "target"
 ]
 
 DATA_URL = (
@@ -172,18 +188,16 @@ def train_all_models():
 
     st.write("Loading UCI Cleveland Heart Disease Dataset...")
 
-    columns = FEATURES + ["target"]
-
     data = pd.read_csv(
         DATA_URL,
-        names=columns,
+        names=DATA_COLUMNS,
         na_values="?",
         skipinitialspace=True
     )
 
     data = data.dropna(subset=["target"])
 
-    for column in columns:
+    for column in DATA_COLUMNS:
 
         data[column] = pd.to_numeric(
             data[column],
@@ -193,6 +207,8 @@ def train_all_models():
     data["target"] = (
         data["target"].astype(int) > 0
     ).astype(int)
+
+    # Select only six features
 
     X = data[FEATURES].copy()
 
@@ -205,6 +221,10 @@ def train_all_models():
         random_state=42,
         stratify=y
     )
+
+    # ========================================================
+    # 12 MACHINE LEARNING CLASSIFIERS
+    # ========================================================
 
     classifiers = {
 
@@ -279,6 +299,10 @@ def train_all_models():
 
     status = st.empty()
 
+    # ========================================================
+    # MODEL TRAINING LOOP
+    # ========================================================
+
     for index, (name, classifier) in enumerate(
         classifiers.items()
     ):
@@ -331,7 +355,9 @@ def train_all_models():
 
         probabilities[name] = prob
 
-        # Evaluation Metrics
+        # ====================================================
+        # EVALUATION METRICS
+        # ====================================================
 
         results.append({
 
@@ -371,6 +397,10 @@ def train_all_models():
             (index + 1) / len(classifiers)
         )
 
+    # ========================================================
+    # RESULTS TABLE
+    # ========================================================
+
     results_df = pd.DataFrame(
         results
     )
@@ -400,7 +430,8 @@ def train_all_models():
         results_df,
         predictions,
         probabilities,
-        y_test
+        y_test,
+        len(data)
     )
 
 
@@ -412,14 +443,20 @@ st.header("🧠 Machine Learning Training Center")
 
 st.write(
     "The system trains 12 classification models "
-    "using the UCI Cleveland Heart Disease dataset."
+    "using the UCI Cleveland Heart Disease dataset "
+    "and six selected clinical features."
 )
 
 try:
 
-    models, results, predictions, probabilities, y_test = (
-        train_all_models()
-    )
+    (
+        models,
+        results,
+        predictions,
+        probabilities,
+        y_test,
+        dataset_samples
+    ) = train_all_models()
 
 except Exception as e:
 
@@ -439,7 +476,9 @@ st.success(
     f"Successfully Trained {len(models)} Machine Learning Models"
 )
 
-# Training Summary
+# ============================================================
+# TRAINING SUMMARY
+# ============================================================
 
 col1, col2, col3 = st.columns(3)
 
@@ -454,14 +493,14 @@ with col2:
 
     st.metric(
         "Dataset Samples",
-        303
+        dataset_samples
     )
 
 with col3:
 
     st.metric(
         "Input Features",
-        13
+        len(FEATURES)
     )
 
 
@@ -534,6 +573,8 @@ with col1:
         ["Male", "Female"]
     )
 
+with col2:
+
     cp = st.selectbox(
         "Chest Pain Type",
         [
@@ -551,27 +592,11 @@ with col1:
         value=130
     )
 
-with col2:
-
-    chol = st.number_input(
-        "Serum Cholesterol",
-        min_value=100,
-        max_value=600,
-        value=240
-    )
+with col3:
 
     fbs = st.selectbox(
         "Fasting Blood Sugar > 120",
         ["No", "Yes"]
-    )
-
-    restecg = st.selectbox(
-        "Resting ECG",
-        [
-            "Normal",
-            "ST-T Abnormality",
-            "Left Ventricular Hypertrophy"
-        ]
     )
 
     thalach = st.number_input(
@@ -579,44 +604,6 @@ with col2:
         min_value=60,
         max_value=220,
         value=150
-    )
-
-with col3:
-
-    exang = st.selectbox(
-        "Exercise Induced Angina",
-        ["No", "Yes"]
-    )
-
-    oldpeak = st.number_input(
-        "ST Depression",
-        min_value=0.0,
-        max_value=10.0,
-        value=1.0,
-        step=0.1
-    )
-
-    slope = st.selectbox(
-        "ST Segment Slope",
-        [
-            "Upsloping",
-            "Flat",
-            "Downsloping"
-        ]
-    )
-
-    ca = st.selectbox(
-        "Major Vessels",
-        [0, 1, 2, 3]
-    )
-
-    thal = st.selectbox(
-        "Thalassemia Test",
-        [
-            "Normal",
-            "Fixed Defect",
-            "Reversible Defect"
-        ]
     )
 
 
@@ -641,29 +628,6 @@ fbs_map = {
     "No": 0
 }
 
-restecg_map = {
-    "Normal": 0,
-    "ST-T Abnormality": 1,
-    "Left Ventricular Hypertrophy": 2
-}
-
-exang_map = {
-    "Yes": 1,
-    "No": 0
-}
-
-slope_map = {
-    "Upsloping": 1,
-    "Flat": 2,
-    "Downsloping": 3
-}
-
-thal_map = {
-    "Normal": 3,
-    "Fixed Defect": 6,
-    "Reversible Defect": 7
-}
-
 input_data = pd.DataFrame([{
 
     "age": age,
@@ -674,25 +638,13 @@ input_data = pd.DataFrame([{
 
     "trestbps": trestbps,
 
-    "chol": chol,
-
     "fbs": fbs_map[fbs],
 
-    "restecg": restecg_map[restecg],
-
-    "thalach": thalach,
-
-    "exang": exang_map[exang],
-
-    "oldpeak": oldpeak,
-
-    "slope": slope_map[slope],
-
-    "ca": ca,
-
-    "thal": thal_map[thal]
+    "thalach": thalach
 
 }])
+
+input_data = input_data[FEATURES]
 
 
 # ============================================================
@@ -769,7 +721,9 @@ if "prediction" in st.session_state:
             "✅ The model predicts the disease-negative class."
         )
 
-    # Gauge Chart
+    # ========================================================
+    # GAUGE CHART
+    # ========================================================
 
     gauge = go.Figure(
         go.Indicator(
@@ -1056,7 +1010,7 @@ st.header(
 st.write(
     "This application uses 12 supervised Machine Learning "
     "classification models trained on the UCI Cleveland "
-    "Heart Disease dataset."
+    "Heart Disease dataset using six selected input features."
 )
 
 st.write(
